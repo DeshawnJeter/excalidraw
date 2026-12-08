@@ -175,41 +175,38 @@ export const importFromBackend = async (
   id: string,
   decryptionKey: string,
 ): Promise<ImportedDataState> => {
+  // Throws on any failure. Returning an empty scene here would look like a
+  // valid, empty drawing to the caller, which would then replace the user's
+  // local drawing with nothing.
+  const response = await fetch(`${BACKEND_V2_GET}${id}`);
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch share link (HTTP ${response.status})`);
+  }
+  const buffer = await response.arrayBuffer();
+
   try {
-    const response = await fetch(`${BACKEND_V2_GET}${id}`);
+    const { data: decodedBuffer } = await decompressData(
+      new Uint8Array(buffer),
+      {
+        decryptionKey,
+      },
+    );
+    const data: ImportedDataState = JSON.parse(
+      new TextDecoder().decode(decodedBuffer),
+    );
 
-    if (!response.ok) {
-      window.alert(t("alerts.importBackendFailed"));
-      return {};
-    }
-    const buffer = await response.arrayBuffer();
-
-    try {
-      const { data: decodedBuffer } = await decompressData(
-        new Uint8Array(buffer),
-        {
-          decryptionKey,
-        },
-      );
-      const data: ImportedDataState = JSON.parse(
-        new TextDecoder().decode(decodedBuffer),
-      );
-
-      return {
-        elements: data.elements || null,
-        appState: data.appState || null,
-      };
-    } catch (error: any) {
-      console.warn(
-        "error when decoding shareLink data using the new format:",
-        error,
-      );
-      return legacy_decodeFromBackend({ buffer, decryptionKey });
-    }
+    return {
+      elements: data.elements || null,
+      appState: data.appState || null,
+    };
   } catch (error: any) {
-    window.alert(t("alerts.importBackendFailed"));
-    console.error(error);
-    return {};
+    console.warn(
+      "error when decoding shareLink data using the new format:",
+      error,
+    );
+    // `await` so that a failure in the legacy decoder is caught here
+    return await legacy_decodeFromBackend({ buffer, decryptionKey });
   }
 };
 

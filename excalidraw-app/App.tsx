@@ -61,6 +61,7 @@ import {
 } from "@excalidraw/excalidraw/data/library";
 
 import type { RemoteExcalidrawElement } from "@excalidraw/excalidraw/data/reconcile";
+import type { ImportedDataState } from "@excalidraw/excalidraw/data/types";
 import type { RestoredDataState } from "@excalidraw/excalidraw/data/restore";
 import type {
   FileId,
@@ -260,10 +261,27 @@ const initializeScene = async (opts: {
       (await openConfirmModal(shareableLinkConfirmDialog))
     ) {
       if (jsonBackendMatch) {
-        const imported = await importFromBackend(
-          jsonBackendMatch[1],
-          jsonBackendMatch[2],
-        );
+        let imported: ImportedDataState;
+        try {
+          imported = await importFromBackend(
+            jsonBackendMatch[1],
+            jsonBackendMatch[2],
+          );
+        } catch (error: any) {
+          console.error(error);
+          // keep the local drawing and show the error, instead of replacing
+          // it with an empty scene
+          return {
+            scene: {
+              ...scene,
+              appState: {
+                ...scene.appState,
+                errorMessage: t("alerts.importBackendFailed"),
+              },
+            },
+            isExternalScene: false,
+          };
+        }
 
         scene = {
           elements: bumpElementVersions(
