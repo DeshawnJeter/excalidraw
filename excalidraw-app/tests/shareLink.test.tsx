@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { API } from "@excalidraw/excalidraw/tests/helpers/api";
 import { vi } from "vitest";
 
@@ -31,7 +31,9 @@ vi.mock("socket.io-client", () => ({
 
 describe("share link import", () => {
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    localStorage.clear();
     window.history.replaceState({}, "", "/");
   });
 
@@ -71,4 +73,59 @@ describe("share link import", () => {
       JSON.parse(localStorage.getItem(STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS)!),
     ).toHaveLength(1);
   });
+
+  it.each(["a save is still pending", "browser storage is full"])(
+    "keeps unsaved changes in an open tab when %s",
+    async (reason) => {
+      const createRect = (id: string) =>
+        API.createElement({ type: "rectangle", id, width: 100, height: 100 });
+      localStorage.setItem(
+        STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS,
+        JSON.stringify([createRect("saved")]),
+      );
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({ ok: false, status: 404 })),
+      );
+      await render(<ExcalidrawApp />);
+      await waitFor(() => {
+        expect(h.state.isLoading).toBe(false);
+        expect(h.elements).toHaveLength(1);
+      });
+
+      if (reason === "browser storage is full") {
+        vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+          throw new DOMException("full", "QuotaExceededError");
+        });
+      }
+      act(() => {
+        h.app.updateScene({
+          elements: [...h.elements, createRect("unsaved")],
+        });
+      });
+
+      window.history.replaceState(
+        {},
+        "",
+        "/#json=abc123,0123456789012345678901",
+      );
+      act(() => {
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+      const replaceButton = await waitFor(() => {
+        const button = [...document.querySelectorAll("button")].find((b) =>
+          /replace my content/i.test(b.textContent || ""),
+        );
+        expect(button).toBeTruthy();
+        return button!;
+      });
+      fireEvent.click(replaceButton);
+
+      await waitFor(() => {
+        expect(h.state.errorMessage).toBeTruthy();
+      });
+      expect(h.state.isLoading).toBe(false);
+      expect(h.elements.map((el) => el.id)).toEqual(["saved", "unsaved"]);
+    },
+  );
 });
