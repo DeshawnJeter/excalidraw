@@ -42,7 +42,12 @@ export type TextToolTarget =
   /** binds a new text to a free arrow endpoint */
   | { type: "endpoint"; endpoint: ArrowEndpoint }
   /** edits this text (a label included, at its derived position) */
-  | { type: "text"; element: NonDeleted<ExcalidrawTextElement> }
+  | {
+      type: "text";
+      element: NonDeleted<ExcalidrawTextElement>;
+      /** the click was off the text itself, e.g. elsewhere on its note */
+      caretAtEnd?: boolean;
+    }
   /** binds a new label to this empty container (an arrow included) */
   | { type: "container"; element: NonDeleted<ExcalidrawTextContainer> }
   /** creates free text at the pointer */
@@ -155,7 +160,9 @@ export class AppTextTool {
           this.app.scene.getNonDeletedElementsMap(),
         );
         return label
-          ? { type: "text", element: label }
+          ? // the words themselves weren't hit (see above), so there is no
+            // clicked character: continue where the text ends
+            { type: "text", element: label, caretAtEnd: true }
           : { type: "container", element: container };
       }
       if (
@@ -323,6 +330,12 @@ export class AppTextTool {
           textElement: target.element,
           autoEdit: false,
           initialCaretSceneCoords: { x: sceneX, y: sceneY },
+          initialSelection: target.caretAtEnd
+            ? {
+                start: target.element.originalText.length,
+                end: target.element.originalText.length,
+              }
+            : undefined,
         });
         break;
       case "container":

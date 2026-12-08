@@ -1210,6 +1210,8 @@ describe("sticky notes", () => {
       mouse.clickAt(OFF_CENTER, OFF_CENTER);
       const editor = await getTextEditor();
       expect(h.state.editingTextElement?.id).toBe(label.id);
+      // away from the words, typing continues after them
+      expect([editor.selectionStart, editor.selectionEnd]).toEqual([5, 5]);
       Keyboard.exitTextEditor(editor);
       expect(h.elements.length).toBe(2);
     });
