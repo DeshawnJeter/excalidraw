@@ -61,6 +61,7 @@ import {
 } from "@excalidraw/excalidraw/data/library";
 
 import type { RemoteExcalidrawElement } from "@excalidraw/excalidraw/data/reconcile";
+import type { ImportedDataState } from "@excalidraw/excalidraw/data/types";
 import type { RestoredDataState } from "@excalidraw/excalidraw/data/restore";
 import type {
   FileId,
@@ -219,7 +220,11 @@ const initializeScene = async (opts: {
   collabAPI: CollabAPI | null;
   excalidrawAPI: ExcalidrawImperativeAPI;
 }): Promise<
-  { scene: ExcalidrawInitialDataState | null } & (
+  {
+    scene: ExcalidrawInitialDataState | null;
+    /** the share link failed to load, so `scene` is the local drawing */
+    isImportFailed?: boolean;
+  } & (
     | { isExternalScene: true; id: string; key: string }
     | { isExternalScene: false; id?: null; key?: null }
   )
@@ -260,10 +265,28 @@ const initializeScene = async (opts: {
       (await openConfirmModal(shareableLinkConfirmDialog))
     ) {
       if (jsonBackendMatch) {
-        const imported = await importFromBackend(
-          jsonBackendMatch[1],
-          jsonBackendMatch[2],
-        );
+        let imported: ImportedDataState;
+        try {
+          imported = await importFromBackend(
+            jsonBackendMatch[1],
+            jsonBackendMatch[2],
+          );
+        } catch (error: any) {
+          console.error(error);
+          // keep the local drawing and show the error, instead of replacing
+          // it with an empty scene
+          return {
+            scene: {
+              ...scene,
+              appState: {
+                ...scene.appState,
+                errorMessage: t("alerts.importBackendFailed"),
+              },
+            },
+            isExternalScene: false,
+            isImportFailed: true,
+          };
+        }
 
         scene = {
           elements: bumpElementVersions(
@@ -572,15 +595,25 @@ const ExcalidrawWrapper = () => {
       event.preventDefault();
       const libraryUrlTokens = parseLibraryTokensFromUrl();
       if (!libraryUrlTokens) {
-        if (
-          collabAPI?.isCollaborating() &&
-          !isCollaborationLink(window.location.href)
-        ) {
-          collabAPI.stopCollaboration(false);
+        const wasCollaborating = !!collabAPI?.isCollaborating();
+        if (wasCollaborating && !isCollaborationLink(window.location.href)) {
+          collabAPI!.stopCollaboration(false);
         }
         excalidrawAPI.updateScene({ appState: { isLoading: true } });
 
         initializeScene({ collabAPI, excalidrawAPI }).then((data) => {
+          // The canvas may be newer than the saved copy (save still pending,
+          // or storage full), so leave it alone. Not so after leaving a collab
+          // room, where the canvas holds the room's drawing.
+          if (data.isImportFailed && !wasCollaborating) {
+            excalidrawAPI.updateScene({
+              appState: {
+                isLoading: false,
+                errorMessage: data.scene?.appState?.errorMessage,
+              },
+            });
+            return;
+          }
           loadImages(data);
           if (data.scene) {
             excalidrawAPI.updateScene({
