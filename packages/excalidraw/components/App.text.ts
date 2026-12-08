@@ -836,8 +836,20 @@ export class AppText {
       ) {
         continue;
       }
-      const [x1, y1, x2, y2] = getElementAbsoluteCoords(element, elementsMap);
+      const [x1, y1, x2, y2, cx, cy] = getElementAbsoluteCoords(
+        element,
+        elementsMap,
+      );
       const isArrow = isArrowElement(element);
+      // a note takes text anywhere on it, so it is hit by its rotated shape:
+      // test the point in the note's unrotated frame
+      const [hitX, hitY] = isStickyNoteElement(element)
+        ? pointRotateRads(
+            pointFrom(x, y),
+            pointFrom(cx, cy),
+            -element.angle as Radians,
+          )
+        : [x, y];
       if (
         isArrow
           ? // an arrow has no inside to hit
@@ -847,7 +859,7 @@ export class AppText {
               elementsMap,
               threshold: this.app.getElementHitThreshold(element),
             })
-          : !(x1 < x && x < x2 && y1 < y && y < y2)
+          : !(x1 < hitX && hitX < x2 && y1 < hitY && hitY < y2)
       ) {
         continue;
       }

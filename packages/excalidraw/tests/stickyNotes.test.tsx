@@ -19,6 +19,8 @@ import {
   updateStickyNoteLayout,
 } from "@excalidraw/element";
 
+import type { Radians } from "@excalidraw/math";
+
 import type {
   ExcalidrawArrowElement,
   ExcalidrawStickyNoteElement,
@@ -1230,6 +1232,27 @@ describe("sticky notes", () => {
         expect(h.elements.length).toBe(2);
         expect((h.elements[1] as ExcalidrawTextElement).containerId).toBe(
           note.id,
+        );
+      },
+    );
+
+    // at 45deg the note is a diamond: its top tip reaches above the unrotated
+    // box, whose corners are now empty canvas
+    it.each([
+      ["on the tip of", 200, 75, true],
+      ["beside", 110, 110, false],
+    ])(
+      "follows rotation when clicking %s a rotated note",
+      async (_, x, y, isOnNote) => {
+        const note = createEmptyNote();
+        API.updateElement(note, { angle: (Math.PI / 4) as Radians });
+
+        UI.clickTool("text");
+        mouse.clickAt(x, y);
+        await getTextEditor();
+
+        expect(h.state.editingTextElement?.containerId).toBe(
+          isOnNote ? note.id : null,
         );
       },
     );
