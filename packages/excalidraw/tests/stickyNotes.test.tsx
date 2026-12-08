@@ -19,6 +19,8 @@ import {
   updateStickyNoteLayout,
 } from "@excalidraw/element";
 
+import type { Radians } from "@excalidraw/math";
+
 import type {
   ExcalidrawArrowElement,
   ExcalidrawStickyNoteElement,
@@ -1174,6 +1176,101 @@ describe("sticky notes", () => {
         expect.any(Number),
         expect.any(Number),
       );
+    });
+  });
+
+  describe("text tool", () => {
+    // a corner, far from both the note's center and its label
+    const OFF_CENTER = 110;
+
+    const createEmptyNote = () => {
+      const note = API.createElement({
+        type: "stickynote",
+        id: "note",
+        x: 100,
+        y: 100,
+        width: DEFAULT_STICKY_NOTE_SIZE,
+        height: DEFAULT_STICKY_NOTE_SIZE,
+        baseHeight: DEFAULT_STICKY_NOTE_SIZE,
+      });
+      API.setElements([note]);
+      return note;
+    };
+
+    it("edits the note's text when clicking anywhere on the note", async () => {
+      const { note, label } = createNote({
+        id: "note",
+        text: "hello",
+        fontSize: 20,
+      });
+      API.setElements([note, label]);
+      layoutNotes(note.id);
+
+      UI.clickTool("text");
+      mouse.clickAt(OFF_CENTER, OFF_CENTER);
+      const editor = await getTextEditor();
+      expect(h.state.editingTextElement?.id).toBe(label.id);
+      // away from the words, typing continues after them
+      expect([editor.selectionStart, editor.selectionEnd]).toEqual([5, 5]);
+      Keyboard.exitTextEditor(editor);
+      expect(h.elements.length).toBe(2);
+    });
+
+    it.each(["click", "drag"])(
+      "binds the text to an empty note on %s",
+      async (gesture) => {
+        const note = createEmptyNote();
+
+        UI.clickTool("text");
+        mouse.downAt(OFF_CENTER, OFF_CENTER);
+        if (gesture === "drag") {
+          mouse.moveTo(OFF_CENTER + 120, OFF_CENTER);
+        }
+        mouse.up();
+        const editor = await getTextEditor();
+        updateTextEditor(editor, "hello");
+        Keyboard.exitTextEditor(editor);
+
+        expect(h.elements.length).toBe(2);
+        expect((h.elements[1] as ExcalidrawTextElement).containerId).toBe(
+          note.id,
+        );
+      },
+    );
+
+    // at 45deg the note is a diamond: its top tip reaches above the unrotated
+    // box, whose corners are now empty canvas
+    it.each([
+      ["on the tip of", 200, 75, true],
+      ["beside", 110, 110, false],
+    ])(
+      "follows rotation when clicking %s a rotated note",
+      async (_, x, y, isOnNote) => {
+        const note = createEmptyNote();
+        API.updateElement(note, { angle: (Math.PI / 4) as Radians });
+
+        UI.clickTool("text");
+        mouse.clickAt(x, y);
+        await getTextEditor();
+
+        expect(h.state.editingTextElement?.containerId).toBe(
+          isOnNote ? note.id : null,
+        );
+      },
+    );
+
+    it("still creates a separate text with ctrl/cmd", async () => {
+      createEmptyNote();
+
+      UI.clickTool("text");
+      Keyboard.withModifierKeys({ ctrl: true }, () => {
+        mouse.clickAt(OFF_CENTER, OFF_CENTER);
+      });
+      const editor = await getTextEditor();
+      updateTextEditor(editor, "separate");
+      Keyboard.exitTextEditor(editor);
+
+      expect((h.elements[1] as ExcalidrawTextElement).containerId).toBe(null);
     });
   });
 });

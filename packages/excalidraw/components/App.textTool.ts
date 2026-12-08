@@ -9,8 +9,11 @@ import {
 } from "@excalidraw/common";
 
 import {
+  getBoundTextElement,
+  getContainerCenter,
   hasBoundTextElement,
   isArrowElement,
+  isStickyNoteElement,
   isTextBindableContainer,
 } from "@excalidraw/element";
 
@@ -39,7 +42,12 @@ export type TextToolTarget =
   /** binds a new text to a free arrow endpoint */
   | { type: "endpoint"; endpoint: ArrowEndpoint }
   /** edits this text (a label included, at its derived position) */
-  | { type: "text"; element: NonDeleted<ExcalidrawTextElement> }
+  | {
+      type: "text";
+      element: NonDeleted<ExcalidrawTextElement>;
+      /** the click was off the text itself, e.g. elsewhere on its note */
+      caretAtEnd?: boolean;
+    }
   /** binds a new label to this empty container (an arrow included) */
   | { type: "container"; element: NonDeleted<ExcalidrawTextContainer> }
   /** creates free text at the pointer */
@@ -144,6 +152,19 @@ export class AppTextTool {
 
     if (!modifiers[KEYS.CTRL_OR_CMD]) {
       const container = this.app.text.getTextBindableContainerAtPosition(x, y);
+      // a sticky note is one writing surface: anywhere on it writes the
+      // note's own text, which then moves and restyles with the note
+      if (container && isStickyNoteElement(container)) {
+        const label = getBoundTextElement(
+          container,
+          this.app.scene.getNonDeletedElementsMap(),
+        );
+        return label
+          ? // the words themselves weren't hit (see above), so there is no
+            // clicked character: continue where the text ends
+            { type: "text", element: label, caretAtEnd: true }
+          : { type: "container", element: container };
+      }
       if (
         container &&
         // an existing label is edited by hitting the text itself (above)
@@ -309,6 +330,12 @@ export class AppTextTool {
           textElement: target.element,
           autoEdit: false,
           initialCaretSceneCoords: { x: sceneX, y: sceneY },
+          initialSelection: target.caretAtEnd
+            ? {
+                start: target.element.originalText.length,
+                end: target.element.originalText.length,
+              }
+            : undefined,
         });
         break;
       case "container":
@@ -392,10 +419,14 @@ export class AppTextTool {
     );
   };
 
+  /** dragging on a sticky note never turns into a free text */
   private isDrag = (pointerCoords: ScenePoint) =>
+    !isStickyNoteElement(
+      this.app.scene.getNonDeletedElement(this.pending!.containerId) ?? null,
+    ) &&
     Math.abs(pointerCoords.x - this.pending!.origin.x) *
       this.app.state.zoom.value >
-    TEXT_AUTOWRAP_THRESHOLD;
+      TEXT_AUTOWRAP_THRESHOLD;
 
   private resolvePending = (
     isDrag: boolean,
@@ -414,9 +445,17 @@ export class AppTextTool {
     // flushed so the drag below reads the created element off the state
     flushSync(() => {
       if (created) {
+        // a label is only bound when inserted at the center, while a note
+        // accepts the click anywhere
+        const { x: sceneX, y: sceneY } = isStickyNoteElement(container)
+          ? getContainerCenter(
+              container,
+              this.app.scene.getNonDeletedElementsMap(),
+            )
+          : origin;
         this.app.text.startTextEditing({
-          sceneX: origin.x,
-          sceneY: origin.y,
+          sceneX,
+          sceneY,
           container: isDrag ? null : container,
           textElement: null,
           insertAtParentCenter: !isDrag,
